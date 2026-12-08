@@ -593,6 +593,13 @@
       <label class="field">スケール
         <select id="scale" aria-label="スケール"></select>
       </label>
+      <div class="field">表記
+        <div class="seg" role="group" aria-label="音名の表記">
+          <button type="button" id="spell-auto" data-spell="auto" aria-pressed="true" title="キーに合わせて自動">Auto</button>
+          <button type="button" id="spell-sharp" data-spell="sharp" aria-pressed="false" title="シャープ固定">♯</button>
+          <button type="button" id="spell-flat" data-spell="flat" aria-pressed="false" title="フラット固定">♭</button>
+        </div>
+      </div>
       <div class="field">ラベル
         <div class="seg" role="group" aria-label="ラベル">
           <button type="button" id="label-name" data-label="name" aria-pressed="true">音名</button>
@@ -633,22 +640,29 @@
       </div>
     </section>
 
-    <p class="footnote">メトロノーム、低音のルート、コードパッドは Web Audio のシンセだけです。音名はシャープ表記です。</p>
+    <p class="footnote">メトロノーム、低音のルート、コードパッドは Web Audio のシンセだけです。黒鍵の表記は Auto、♯、♭ で切り替えられます。</p>
     <p id="boot-error" hidden></p>
   </div>
 
 <script>
 "use strict";
 
-var NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+var SHARP_NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+var FLAT_NOTES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+var PITCH_CLASSES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+// メジャー系で♭にするキー: C, Db, Eb, F, Gb, Ab, Bb。マイナー系: Cm, Dm, Ebm, Fm, Gm, Am, Bbm。
+var FLAT_KEYS = {
+  major: { 0: true, 1: true, 3: true, 5: true, 6: true, 8: true, 10: true },
+  minor: { 0: true, 2: true, 3: true, 5: true, 7: true, 9: true, 10: true }
+};
 
 var SCALE_TYPES = [
-  { id: "major", name: "メジャー", intervals: [0, 2, 4, 5, 7, 9, 11] },
-  { id: "naturalMinor", name: "ナチュラルマイナー", intervals: [0, 2, 3, 5, 7, 8, 10] },
-  { id: "majorPent", name: "メジャーペンタトニック", intervals: [0, 2, 4, 7, 9] },
-  { id: "minorPent", name: "マイナーペンタトニック", intervals: [0, 3, 5, 7, 10] },
-  { id: "dorian", name: "ドリアン", intervals: [0, 2, 3, 5, 7, 9, 10] },
-  { id: "mixolydian", name: "ミクソリディアン", intervals: [0, 2, 4, 5, 7, 9, 10] }
+  { id: "major", name: "メジャー", family: "major", intervals: [0, 2, 4, 5, 7, 9, 11] },
+  { id: "naturalMinor", name: "ナチュラルマイナー", family: "minor", intervals: [0, 2, 3, 5, 7, 8, 10] },
+  { id: "majorPent", name: "メジャーペンタトニック", family: "major", intervals: [0, 2, 4, 7, 9] },
+  { id: "minorPent", name: "マイナーペンタトニック", family: "minor", intervals: [0, 3, 5, 7, 10] },
+  { id: "dorian", name: "ドリアン", family: "minor", intervals: [0, 2, 3, 5, 7, 9, 10] },
+  { id: "mixolydian", name: "ミクソリディアン", family: "major", intervals: [0, 2, 4, 5, 7, 9, 10] }
 ];
 
 var CHORD_TYPES = [
@@ -770,12 +784,22 @@ function midiToFreq(midi) {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
+function useFlats() {
+  if (state.spelling === "sharp") return false;
+  if (state.spelling === "flat") return true;
+  return !!FLAT_KEYS[SCALES[state.scale].family][state.key];
+}
+
+function noteName(pc) {
+  return (useFlats() ? FLAT_NOTES : SHARP_NOTES)[mod12(pc)];
+}
+
 function pitchedName(midi) {
-  return NOTES[mod12(midi)] + (Math.floor(midi / 12) - 1);
+  return noteName(midi) + (Math.floor(midi / 12) - 1);
 }
 
 function chordSymbol(root, type) {
-  return NOTES[root] + CHORDS[type].symbol;
+  return noteName(root) + CHORDS[type].symbol;
 }
 
 function cloneBars(bars) {
@@ -793,7 +817,7 @@ function classify(midi, keyPc, scaleId, rootPc, chordType) {
       break;
     }
   }
-  var name = NOTES[pc];
+  var name = noteName(pc);
   if (chordIndex >= 0) {
     var degree = chord.labels[chordIndex];
     return {
@@ -829,6 +853,7 @@ var state = {
   instrument: "guitar",
   key: 0,
   scale: "major",
+  spelling: "auto",
   labelMode: "name",
   bpm: 96,
   playing: false,
@@ -922,9 +947,9 @@ function buildBars() {
     var rootSelect = document.createElement("select");
     rootSelect.className = "root-select";
     rootSelect.setAttribute("aria-label", "小節" + (index + 1) + " ルート");
-    fillSelect(rootSelect, NOTES.map(function (name, pc) { return { pc: pc, name: name }; }), function (item) {
-      return String(item.pc);
-    }, function (item) { return item.name; });
+    fillSelect(rootSelect, PITCH_CLASSES, function (pc) {
+      return String(pc);
+    }, noteName);
     rootSelect.value = String(bar.root);
     rootLabel.appendChild(rootSelect);
 
@@ -1117,7 +1142,7 @@ function renderBoard() {
 
   var scaleName = SCALES[state.scale].name;
   document.getElementById("now-meta").textContent =
-    "キー " + NOTES[state.key] + "  " + scaleName + "  ·  小節 " + (index + 1);
+    "キー " + noteName(state.key) + "  " + scaleName + "  ·  小節 " + (index + 1);
   paintBars();
   paintKicker();
 }
@@ -1160,7 +1185,32 @@ function applyPreset(preset) {
   syncBarControls();
   paintPresets();
   lastShownBar = -1;
+  refreshNoteNames();
+}
+
+function refreshNoteNames() {
+  document.querySelectorAll("#key option, .root-select option").forEach(function (option) {
+    option.textContent = noteName(Number(option.value));
+  });
+  document.querySelectorAll("#presets button").forEach(function (button) {
+    var preset = null;
+    PRESETS.forEach(function (item) {
+      if (item.id === button.dataset.preset) preset = item;
+    });
+    if (!preset) return;
+    button.title = preset.bars.map(function (bar) {
+      return chordSymbol(bar.root, bar.type);
+    }).join(" → ");
+  });
   renderBoard();
+}
+
+function setSpelling(mode) {
+  state.spelling = mode;
+  ["auto", "sharp", "flat"].forEach(function (name) {
+    document.getElementById("spell-" + name).setAttribute("aria-pressed", mode === name ? "true" : "false");
+  });
+  refreshNoteNames();
 }
 
 function setInstrument(instrument) {
@@ -1417,9 +1467,9 @@ function togglePlayback() {
 
 function init() {
   var keySelect = document.getElementById("key");
-  fillSelect(keySelect, NOTES.map(function (name, pc) { return { pc: pc, name: name }; }), function (item) {
-    return String(item.pc);
-  }, function (item) { return item.name; });
+  fillSelect(keySelect, PITCH_CLASSES, function (pc) {
+    return String(pc);
+  }, noteName);
   keySelect.value = "0";
   var scaleSelect = document.getElementById("scale");
   fillSelect(scaleSelect, SCALE_TYPES, function (scale) { return scale.id; }, function (scale) {
@@ -1436,17 +1486,20 @@ function init() {
   document.getElementById("inst-bass").addEventListener("click", function () { setInstrument("bass"); });
   document.getElementById("label-name").addEventListener("click", function () { setLabelMode("name"); });
   document.getElementById("label-degree").addEventListener("click", function () { setLabelMode("degree"); });
+  document.getElementById("spell-auto").addEventListener("click", function () { setSpelling("auto"); });
+  document.getElementById("spell-sharp").addEventListener("click", function () { setSpelling("sharp"); });
+  document.getElementById("spell-flat").addEventListener("click", function () { setSpelling("flat"); });
   keySelect.addEventListener("change", function (event) {
     state.key = Number(event.target.value);
     state.activePreset = null;
     paintPresets();
-    renderBoard();
+    refreshNoteNames();
   });
   scaleSelect.addEventListener("change", function (event) {
     state.scale = event.target.value;
     state.activePreset = null;
     paintPresets();
-    renderBoard();
+    refreshNoteNames();
   });
   var bpm = document.getElementById("bpm");
   var bpmOut = document.getElementById("bpm-out");
